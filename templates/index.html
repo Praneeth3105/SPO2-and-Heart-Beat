@@ -1,1 +1,431 @@
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Smart Health Monitor</title><style>body{font:16px system-ui;background:#eef5f4;color:#173b3a;margin:0}main{max-width:1000px;margin:auto;padding:24px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px}.card{background:white;padding:20px;border-radius:14px;margin:12px 0;box-shadow:0 3px 12px #1232}strong{display:block;font-size:34px}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #ddd}a{color:#087e73}.scroll{overflow:auto}</style></head><body><main><h1>Smart Health Monitor</h1><p id="status">Waiting for ESP32</p><a href="/download">Download recent CSV</a><div class="grid"><div class="card">Heart rate<strong id="heart_rate">--</strong>BPM</div><div class="card">SpO₂<strong id="spo2">--</strong>%</div><div class="card">Contact temperature<strong id="temperature">--</strong>°C<p id="tempstatus"></p></div></div><div class="card">ML Prediction<h2 id="prediction">Waiting for valid readings</h2><p id="advice"></p><p id="telegram"></p><small>Synthetic ML demonstration, not a diagnosis or emergency monitoring service.</small></div><div class="card scroll"><h2>Recent readings</h2><table><thead><tr><th>Time</th><th>BPM</th><th>SpO₂</th><th>°C</th><th>ML Prediction</th></tr></thead><tbody id="rows"></tbody></table></div></main><script>const el=id=>document.getElementById(id);function clear(msg){for(const k of ['heart_rate','spo2','temperature'])el(k).textContent='--';el('prediction').textContent=msg;el('advice').textContent='';el('tempstatus').textContent='';}async function update(){try{const res=await fetch('/api/readings',{cache:'no-store'});if(!res.ok)throw Error();const {rows,status}=await res.json();const r=rows.at(-1);el('status').textContent=status.connection;el('telegram').textContent='Telegram: '+status.telegram;if(!r||Date.now()-r.timestamp>15000||Date.now()<r.timestamp||status.connection!=='Firebase connected'){clear('Waiting for fresh readings');}else if(!r.contact){clear('Place your finger on the sensor');}else{for(const k of ['heart_rate','spo2','temperature'])el(k).textContent=r[k]??'--';el('prediction').textContent=r.prediction;el('prediction').style.color=r.issues.length?'#b91c1c':'#087e73';el('tempstatus').textContent=r.temperature_status;el('advice').textContent=r.issues.length?r.issues.join('; ')+'. Recheck readings and seek medical advice if persistent.':'Hold still for valid readings. Normal readings do not rule out illness.';}el('rows').replaceChildren();for(const row of rows.slice(-10).reverse()){const tr=el('rows').insertRow();for(const k of ['time','heart_rate','spo2','temperature','prediction'])tr.insertCell().textContent=row[k]??'--';}}catch(e){clear('Server unavailable');el('status').textContent='Disconnected';el('telegram').textContent='Telegram status unavailable';}}update();setInterval(update,2000);</script></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>VitalSync | Health Monitor</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #0b1220;
+        color: #e8effa;
+        font:
+          15px system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 1250px;
+        margin: auto;
+        padding: 32px 24px;
+      }
+      header,
+      .line {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 29px;
+      }
+      h2 {
+        font-size: 17px;
+      }
+      small,
+      .muted {
+        color: #9aacc5;
+      }
+      header {
+        margin-bottom: 30px;
+      }
+      .brand {
+        color: #5eead4;
+        font-weight: 800;
+        letter-spacing: 3px;
+        font-size: 12px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+        margin: 20px 0;
+      }
+      .card {
+        background: #131e30;
+        border: 1px solid #25344a;
+        border-radius: 18px;
+        padding: 22px;
+        min-width: 0;
+      }
+      .metric {
+        font-size: 42px;
+        font-weight: 700;
+        letter-spacing: -2px;
+        margin: 15px 0 5px;
+      }
+      .unit {
+        font-size: 15px;
+        color: #9aacc5;
+        letter-spacing: 0;
+      }
+      .heart {
+        color: #fb7185;
+      }
+      .oxygen {
+        color: #60a5fa;
+      }
+      .temp {
+        color: #fbbf24;
+      }
+      .pill {
+        border: 1px solid #34465d;
+        border-radius: 30px;
+        padding: 7px 12px;
+        font-size: 12px;
+      }
+      .good {
+        color: #5eead4;
+      }
+      .bad {
+        color: #fb7185;
+      }
+      .panels {
+        display: grid;
+        grid-template-columns: 1.5fr 1fr;
+        gap: 16px;
+        margin-bottom: 16px;
+      }
+      .chart {
+        width: 100%;
+        height: 150px;
+        display: block;
+        margin: 10px 0;
+      }
+      .prediction {
+        font-size: 25px;
+        margin: 20px 0 12px;
+        overflow-wrap: anywhere;
+      }
+      .note {
+        line-height: 1.6;
+        margin: 12px 0;
+        color: #a9bad1;
+      }
+      button,
+      a.action {
+        display: inline-block;
+        border: 0;
+        border-radius: 10px;
+        padding: 11px 16px;
+        background: #5eead4;
+        color: #082b2b;
+        font: 600 14px system-ui;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: wait;
+      }
+      a.action {
+        background: #23344b;
+        color: #e8effa;
+      }
+      .scroll {
+        overflow: auto;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        white-space: nowrap;
+        margin-top: 15px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 12px;
+        border-bottom: 1px solid #25344a;
+      }
+      th {
+        color: #9aacc5;
+        font-size: 12px;
+        text-transform: uppercase;
+      }
+      footer {
+        margin-top: 20px;
+        color: #9aacc5;
+        font-size: 12px;
+      }
+      @media (max-width: 760px) {
+        .grid,
+        .panels {
+          grid-template-columns: 1fr;
+        }
+        main {
+          padding: 20px 14px;
+        }
+        .metric {
+          font-size: 36px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <div class="brand">VITALSYNC / IOT HEALTH</div>
+          <h1>Patient monitoring dashboard</h1>
+          <p class="muted">ESP32 · Firebase · Machine learning</p>
+        </div>
+        <div class="line">
+          <span class="pill" id="status">Connecting</span
+          ><span class="pill" id="contact">Sensor waiting</span
+          ><a class="action" href="/download">Download CSV</a>
+        </div>
+      </header>
+      <div class="grid">
+        <section class="card">
+          <h2 class="heart">♡ Heart rate</h2>
+          <div class="metric heart">
+            <span id="heart_rate">--</span> <span class="unit">BPM</span>
+          </div>
+          <small>Resting reference: 60–100 BPM</small>
+        </section>
+        <section class="card">
+          <h2 class="oxygen">◉ Blood oxygen</h2>
+          <div class="metric oxygen">
+            <span id="spo2">--</span> <span class="unit">%</span>
+          </div>
+          <small>Prototype alert below 95%</small>
+        </section>
+        <section class="card">
+          <h2 class="temp">Contact temperature</h2>
+          <div class="metric temp">
+            <span id="temperature">--</span> <span class="unit">°C</span>
+          </div>
+          <small id="tempstatus">Waiting for sensor</small>
+        </section>
+      </div>
+      <div class="panels">
+        <section class="card">
+          <div class="line">
+            <h2>Live sensor trends</h2>
+            <small>Last 60 records</small>
+          </div>
+          <small class="heart">Heart rate · BPM</small
+          ><svg
+            id="hrchart"
+            class="chart"
+            viewBox="0 0 600 150"
+            role="img"
+            aria-label="Heart rate trend"
+          ></svg
+          ><small class="oxygen">Oxygen saturation · %</small
+          ><svg
+            id="oxchart"
+            class="chart"
+            viewBox="0 0 600 150"
+            role="img"
+            aria-label="Oxygen trend"
+          ></svg>
+        </section>
+        <section class="card">
+          <div class="line">
+            <h2>ML prediction</h2>
+            <span class="pill">Prototype model</span>
+          </div>
+          <div id="prediction" class="prediction">Waiting for readings</div>
+          <p class="note" id="advice"></p>
+          <small>Synthetic ML demonstration, not a diagnosis.</small>
+          <hr
+            style="border: 0; border-top: 1px solid #34465d; margin: 24px 0"
+          />
+          <h2>Telegram notifications</h2>
+          <p class="note" id="telegram">Waiting</p>
+          <button id="demo">Send demo notification</button>
+          <p class="note" id="demoresult" role="status"></p>
+          <small
+            >Demo sends simulated values only; no patient data is
+            changed.</small
+          >
+        </section>
+      </div>
+      <section class="card scroll">
+        <div class="line">
+          <h2>Recent readings</h2>
+          <small id="updated">Waiting for data</small>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Heart rate</th>
+              <th>SpO₂</th>
+              <th>Temperature</th>
+              <th>ML prediction</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </section>
+      <footer>
+        Educational prototype only. Not a medical device or emergency monitoring
+        service. Contact temperature is not core body temperature.
+      </footer>
+    </main>
+    <script>
+      const el = (id) => document.getElementById(id);
+      const ns = "http://www.w3.org/2000/svg";
+      function chart(id, rows, key, min, max, color) {
+        const svg = el(id);
+        svg.replaceChildren();
+        function node(tag, attrs, label) {
+          const n = document.createElementNS(ns, tag);
+          for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+          if (label !== undefined) n.textContent = label;
+          svg.append(n);
+        }
+        for (let i = 0; i <= 3; i++) {
+          let y = 12 + i * 40;
+          node("line", { x1: 42, x2: 590, y1: y, y2: y, stroke: "#34465d" });
+          node(
+            "text",
+            { x: 2, y: y + 4, fill: "#9aacc5", "font-size": 11 },
+            Math.round(max - (i * (max - min)) / 3),
+          );
+        }
+        let valid = rows.filter((r) => Number.isFinite(r[key]));
+        if (!valid.length) {
+          node(
+            "text",
+            { x: 300, y: 75, fill: "#9aacc5", "text-anchor": "middle" },
+            "No valid readings",
+          );
+          return;
+        }
+        let path = "",
+          prev = false;
+        rows.forEach((r, i) => {
+          if (!Number.isFinite(r[key])) {
+            prev = false;
+            return;
+          }
+          let x = 42 + (548 * i) / Math.max(1, rows.length - 1),
+            y = 132 - (120 * (r[key] - min)) / (max - min);
+          path += (prev ? " L" : " M") + x + " " + y;
+          prev = true;
+          node("circle", { cx: x, cy: y, r: 2, fill: color });
+        });
+        node("path", {
+          d: path,
+          fill: "none",
+          stroke: color,
+          "stroke-width": 2.5,
+        });
+      }
+      function clear(msg) {
+        for (const k of ["heart_rate", "spo2", "temperature"])
+          el(k).textContent = "--";
+        el("prediction").textContent = msg;
+        el("prediction").className = "prediction";
+        el("advice").textContent = "";
+        el("tempstatus").textContent = "Waiting for sensor";
+      }
+      async function update() {
+        try {
+          const res = await fetch("/api/readings", { cache: "no-store" });
+          if (!res.ok) throw Error();
+          const { rows, status } = await res.json(),
+            r = rows.at(-1);
+          el("status").textContent = status.connection;
+          el("status").className =
+            "pill " +
+            (status.connection === "Firebase connected" ? "good" : "bad");
+          el("telegram").textContent = "Automatic alerts: " + status.telegram;
+          const fresh =
+            r &&
+            Date.now() - r.timestamp <= 15000 &&
+            Date.now() >= r.timestamp &&
+            status.connection === "Firebase connected";
+          el("contact").textContent = !fresh
+            ? "Sensor waiting"
+            : r.contact
+              ? "Finger detected"
+              : "No finger detected";
+          if (!fresh) clear("Waiting for fresh readings");
+          else if (!r.contact) clear("Place finger on sensor");
+          else {
+            for (const k of ["heart_rate", "spo2", "temperature"])
+              el(k).textContent = Number.isFinite(r[k])
+                ? r[k].toFixed(1)
+                : "--";
+            el("prediction").textContent = r.prediction;
+            el("prediction").className =
+              "prediction " + (r.issues.length ? "bad" : "");
+            el("advice").textContent = r.issues.length
+              ? r.issues.join("; ") + ". Recheck with a reliable device."
+              : "Hold still for valid readings. Normal readings do not rule out illness.";
+            el("tempstatus").textContent = r.temperature_status;
+          }
+          chart("hrchart", rows, "heart_rate", 0, 250, "#fb7185");
+          chart("oxchart", rows, "spo2", 0, 100, "#60a5fa");
+          el("updated").textContent = r
+            ? "Latest record: " + new Date(r.timestamp).toLocaleString()
+            : "Waiting for data";
+          el("rows").replaceChildren();
+          for (const row of rows.slice(-10).reverse()) {
+            const tr = el("rows").insertRow();
+            for (const k of [
+              "time",
+              "heart_rate",
+              "spo2",
+              "temperature",
+              "prediction",
+            ])
+              tr.insertCell().textContent = row[k] ?? "--";
+          }
+        } catch (e) {
+          clear("Server unavailable");
+          el("status").textContent = "Disconnected";
+          el("status").className = "pill bad";
+          el("contact").textContent = "Sensor unavailable";
+          el("telegram").textContent = "Status unavailable";
+          el("updated").textContent = "Historical data unavailable";
+          el("rows").replaceChildren();
+          chart("hrchart", [], "heart_rate", 0, 250, "#fb7185");
+          chart("oxchart", [], "spo2", 0, 100, "#60a5fa");
+        }
+      }
+      el("demo").onclick = async () => {
+        const b = el("demo");
+        b.disabled = true;
+        el("demoresult").textContent = "Sending test…";
+        try {
+          const res = await fetch("/api/demo-notification", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "{}",
+          });
+          const data = await res.json();
+          el("demoresult").textContent = data.message;
+        } catch (e) {
+          el("demoresult").textContent = "Could not reach demo endpoint";
+        } finally {
+          b.disabled = false;
+        }
+      };
+      update();
+      setInterval(update, 2000);
+    </script>
+  </body>
+</html>
