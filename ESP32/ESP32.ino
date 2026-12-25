@@ -16,27 +16,27 @@
 // WIFI CONFIGURATION
 // ========================================
 
-const char* SSID = "OnePlus Nord CE 2 Lite 5G";
-const char* PASSWORD = "AKTM@2231";
+const char* SSID = "";
+const char* PASSWORD = "";
 
 // ========================================
 // FIREBASE CONFIGURATION
 // ========================================
 
 const char* API_KEY =
-  "AIzaSyABPizbe828u6eBujbtIlmQ1fegu8z8no4";
+  "";
 
 const char* DB_URL =
-  "https://warable-health-monitoring-default-rtdb.europe-west1.firebasedatabase.app";
+  "";
 
 const char* AUTH_EMAIL =
-  "addagarlatanuja@gmail.com";
+  "";
 
 const char* AUTH_PASSWORD =
-  "AKTM@2231";
+  "";
 
 const char* EXPECTED_UID =
-  "4uLcLmNPliSip1euzYcPnuvFUGv1";
+  "";
 
 String idToken = "";
 
